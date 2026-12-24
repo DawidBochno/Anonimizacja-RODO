@@ -513,60 +513,93 @@ def gui():
     import tkinter as tk
     from tkinter import filedialog, ttk, scrolledtext
 
+    try:  # ostry tekst na ekranach ze skalowaniem 125/150%
+        import ctypes
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except (AttributeError, OSError):
+        pass
     root = tk.Tk()
     root.title("Anonimizacja RODO (DOCX / PDF / PNG / JPG)")
-    root.geometry("780x720")
-    pad = dict(padx=6, pady=3)
+    skala = root.winfo_fpixels("1i") / 96
+    px = lambda n: int(n * skala)
+    ekran = lambda w, h: (min(px(w), root.winfo_screenwidth() - 40),
+                          min(px(h), root.winfo_screenheight() - 80))
+    root.geometry("%dx%d" % ekran(800, 720))
+    root.minsize(*ekran(700, 600))
+    m, gap = px(12), px(4)  # margines okna, odstep
 
     v_in = tk.StringVar(value=os.path.join(APP_DIR, "INPUT"))
     v_out = tk.StringVar(value=os.path.join(APP_DIR, "OUTPUT"))
     v_cats = {c: tk.BooleanVar(value=True) for c in CATEGORIES}
 
+    # --- wejscie: etykieta | pole (rozciaga sie) | przyciski
     f = ttk.Frame(root)
-    f.pack(fill="x", **pad)
-    ttk.Label(f, text="Plik lub folder:").grid(row=0, column=0, sticky="w", **pad)
-    ttk.Entry(f, textvariable=v_in, width=60).grid(row=0, column=1, **pad)
-    ttk.Button(f, text="Plik...", command=lambda: v_in.set(filedialog.askopenfilename(
-        filetypes=[("DOCX / PDF / PNG / JPG", "*.docx *.pdf *.png *.jpg *.jpeg")]) or v_in.get())
-               ).grid(row=0, column=2, **pad)
-    ttk.Button(f, text="Folder...", command=lambda: v_in.set(
-        filedialog.askdirectory() or v_in.get())).grid(row=0, column=3, **pad)
-    ttk.Label(f, text="Folder wyjsciowy:").grid(row=1, column=0, sticky="w", **pad)
-    ttk.Entry(f, textvariable=v_out, width=60).grid(row=1, column=1, **pad)
-    ttk.Button(f, text="Wybierz...", command=lambda: v_out.set(
-        filedialog.askdirectory() or v_out.get())).grid(row=1, column=2, **pad)
+    f.pack(fill="x", padx=m, pady=(m, 0))
+    f.columnconfigure(1, weight=1)
 
-    g = ttk.LabelFrame(root, text="Co szukac")
-    g.pack(fill="x", **pad)
+    def pole(r, txt, var):
+        ttk.Label(f, text=txt).grid(row=r, column=0, sticky="w", padx=(0, 2 * gap), pady=gap)
+        w = ttk.Entry(f, textvariable=var)
+        w.grid(row=r, column=1, sticky="ew", pady=gap)
+        return w
+
+    def przycisk(r, c, txt, akcja):
+        ttk.Button(f, text=txt, command=akcja).grid(row=r, column=c, sticky="ew", padx=(2 * gap, 0), pady=gap)
+
+    pole(0, "Plik lub folder:", v_in)
+    przycisk(0, 2, "Plik...", lambda: v_in.set(filedialog.askopenfilename(
+        filetypes=[("DOCX / PDF / PNG / JPG", "*.docx *.pdf *.png *.jpg *.jpeg")]) or v_in.get()))
+    przycisk(0, 3, "Folder...", lambda: v_in.set(filedialog.askdirectory() or v_in.get()))
+    pole(1, "Folder wyników:", v_out)
+    przycisk(1, 2, "Wybierz...", lambda: v_out.set(filedialog.askdirectory() or v_out.get()))
+
+    g = ttk.LabelFrame(root, text="Co szukać", padding=gap)
+    g.pack(fill="x", padx=m, pady=(2 * gap, 0))
     for i, c in enumerate(CATEGORIES):
-        ttk.Checkbutton(g, text=c, variable=v_cats[c]).grid(row=0, column=i, sticky="w", **pad)
+        ttk.Checkbutton(g, text=c, variable=v_cats[c]).grid(row=0, column=i, sticky="w", padx=gap)
 
-    h = ttk.LabelFrame(root, text="Dodatkowe slowa do usuniecia (imiona, nazwiska, adresy) - jedno w linii")
-    h.pack(fill="x", **pad)
-    words_box = tk.Text(h, height=4)
-    words_box.pack(fill="x", **pad)
+    w1 = ttk.LabelFrame(root, text="Dodatkowe słowa do usunięcia (imiona, nazwiska, adresy) - jedno w linii",
+                        padding=gap)
+    w1.pack(fill="x", padx=m, pady=(2 * gap, 0))
+    words_box = tk.Text(w1, height=3, font=("Consolas", 9))
+    words_box.pack(fill="x")
 
-    h2 = ttk.LabelFrame(root, text="Frazy do pominiecia - zostaja w dokumencie (np. NIP, telefon, e-mail urzedu) "
-                                   "- jedna w linii")
-    h2.pack(fill="x", **pad)
-    ignore_box = tk.Text(h2, height=3)
-    ignore_box.pack(fill="x", **pad)
+    w2 = ttk.LabelFrame(root, text="Frazy do pominięcia - zostają w dokumencie (np. NIP, telefon, e-mail urzędu) "
+                                   "- jedna w linii", padding=gap)
+    w2.pack(fill="x", padx=m, pady=(2 * gap, 0))
+    ignore_box = tk.Text(w2, height=2, font=("Consolas", 9))
+    ignore_box.pack(fill="x")
+    for pole_tekstu in (words_box, ignore_box):  # Tab przechodzi dalej zamiast wstawiac tabulator
+        pole_tekstu.bind("<Tab>", lambda ev: (ev.widget.tk_focusNext().focus_set(), "break")[1])
 
-    log_box = scrolledtext.ScrolledText(root, height=14)
-    log_box.pack(fill="both", expand=True, **pad)
+    # --- pasek akcji: glowny przycisk zawsze pierwszy z lewej
+    h = ttk.Frame(root)
+    h.pack(fill="x", padx=m, pady=(m, 2 * gap))
+    btn = ttk.Button(h, text="Anonimizuj", default="active", width=18)
+    btn.pack(side="left", ipady=gap)
+    btn_skan = ttk.Button(h, text="Skanuj (tylko zaznacz)")
+    btn_skan.pack(side="left", padx=(2 * gap, 0), ipady=gap)
+
+    def otworz_folder():
+        folder = v_out.get().strip('" ')
+        if not folder:
+            return log("Wskaz folder wyjsciowy.")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            os.startfile(folder)
+        except OSError as e:
+            log("BLAD: nie mozna otworzyc folderu (%s)." % (e.strerror or e))
+
+    ttk.Button(h, text="Otwórz folder wyników", command=otworz_folder).pack(side="left", padx=(2 * gap, 0), ipady=gap)
+
+    log_box = scrolledtext.ScrolledText(root, height=8, font=("Consolas", 9))
+    log_box.pack(fill="both", expand=True, padx=m, pady=(0, m))
 
     def log(msg):
         def put():
             log_box.insert("end", str(msg) + "\n")
             log_box.see("end")
         root.after(0, put)
-
-    b = ttk.Frame(root)
-    b.pack(pady=6)
-    btn_skan = ttk.Button(b, text="Skanuj (tylko zaznacz)")
-    btn_skan.pack(side="left", padx=6)
-    btn = ttk.Button(b, text="Anonimizuj")
-    btn.pack(side="left", padx=6)
 
     def start(skan):
         inp, out = v_in.get().strip('" '), v_out.get().strip('" ')
@@ -591,6 +624,15 @@ def gui():
 
     btn.config(command=lambda: start(False))
     btn_skan.config(command=lambda: start(True))
+
+    def enter(ev):
+        if ev.widget.winfo_class() == "TButton":
+            ev.widget.invoke()
+        elif ev.widget.winfo_class() != "Text":
+            btn.invoke()
+
+    root.bind("<Return>", enter)
+    btn.focus_set()
     if "--selftest" in sys.argv:
         root.after(200, root.destroy)
     import aktualizacja
